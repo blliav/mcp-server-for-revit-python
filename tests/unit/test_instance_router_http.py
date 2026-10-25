@@ -89,6 +89,32 @@ async def test_instance_without_document_is_routable_but_never_guessed(routes_se
         await resolve_instance(None)
 
 
+async def test_explicit_selector_probes_only_its_port(routes_server):
+    resolved = await resolve_instance("Revit 1")
+
+    assert (resolved.selector, resolved.port) == ("A", 48884)
+    assert resolved.document_title == "Tower.rvt"
+    assert [(r.url.port, r.url.path) for r in routes_server["requests"]] == [
+        (48884, "/revit_mcp/status/")
+    ]
+
+
+async def test_dead_selector_falls_back_to_full_scan(routes_server):
+    with pytest.raises(InstanceRoutingError, match="Tower.rvt"):
+        await resolve_instance("D")
+
+    paths = [r.url.path for r in routes_server["requests"]]
+    assert paths.count("/revit_mcp/status/") == 1 + 7
+    assert "/routes/sisters" in paths
+
+
+async def test_out_of_range_selector_uses_full_scan(routes_server):
+    with pytest.raises(InstanceRoutingError, match="unavailable"):
+        await resolve_instance("H")
+
+    assert "/routes/sisters" in [r.url.path for r in routes_server["requests"]]
+
+
 async def test_unknown_503_is_still_rejected():
     async def get(url, timeout=None):
         if url.endswith("/revit_mcp/status/") and ":48884/" in url:

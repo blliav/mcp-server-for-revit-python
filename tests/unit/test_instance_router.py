@@ -364,10 +364,11 @@ async def test_list_tool_returns_current_mapping(monkeypatch, mock_mcp):
 
     result = json.loads(await mock_mcp.tools["list_revit_instances"](ctx=None))
 
-    assert result["labels_dynamic"] is False
-    assert result["selectors_stable"] is True
     assert [item["selector"] for item in result["instances"]] == ["A", "B"]
     assert [item["port"] for item in result["instances"]] == [48884, 48885]
+    # Each instance appears once, without the raw status payload.
+    assert set(result) == {"status", "instances", "count"}
+    assert "status" not in result["instances"][0]
 
 
 @pytest.mark.asyncio

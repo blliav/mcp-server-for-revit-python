@@ -71,13 +71,11 @@ class ResolvedInstance:
             "selector": self.selector,
             "numeric_alias": self.numeric_alias,
             "port": self.port,
-            "base_url": self.base_url,
             "healthy": self.health == "healthy",
             "health": self.health,
             "has_document": self.health != NO_DOCUMENT_HEALTH,
             "document_title": self.document_title,
             "revit_version": self.revit_version,
-            "status": dict(self.status),
         }
 
 
@@ -477,6 +475,44 @@ async def _fetch_status(
     return port, payload, None
 
 
+def _resolved_instance(
+    port: int, index: int, status: Mapping[str, Any]
+) -> ResolvedInstance:
+    return ResolvedInstance(
+        selector=alphabetic_label(index),
+        numeric_alias=str(index),
+        port=port,
+        base_url=_base_url(port),
+        status=status,
+        document_title=_document_title(status),
+        revit_version=_revit_version(status),
+        health=str(status.get("health", "healthy")),
+    )
+
+
+def _slot_port(normalized: str) -> Optional[int]:
+    """Return the fixed Routes port of an in-range selector, else ``None``."""
+    if normalized.isdigit():
+        index = int(normalized)
+    else:
+        index = _alphabetic_index(normalized)
+    if 1 <= index <= DISCOVERY_RANGE_SIZE:
+        return DISCOVERY_PORT_START + index - 1
+    return None
+
+
+async def _probe_slot(port: int) -> Optional[ResolvedInstance]:
+    """Status-probe one in-range port; ``None`` when it is not routable."""
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(DISCOVERY_TIMEOUT, connect=CONNECT_TIMEOUT),
+        trust_env=False,
+    ) as client:
+        _, payload, _ = await _fetch_status(client, port)
+    if payload is None:
+        return None
+    return _resolved_instance(port, port_label_index(port), payload)
+
+
 async def _scan_status(
     client: Any, ports: Sequence[int]
 ) -> Dict[int, Tuple[Optional[Dict[str, Any]], Optional[str]]]:
@@ -614,19 +650,9 @@ async def discover_snapshot(
             healthy_ports,
             key=lambda item: port_label_index(item, out_of_range_ports),
         ):
-            status = healthy_status[port]
             index = port_label_index(port, out_of_range_ports)
             resolved_instances.append(
-                ResolvedInstance(
-                    selector=alphabetic_label(index),
-                    numeric_alias=str(index),
-                    port=port,
-                    base_url=_base_url(port),
-                    status=status,
-                    document_title=_document_title(status),
-                    revit_version=_revit_version(status),
-                    health=str(status.get("health", "healthy")),
-                )
+                _resolved_instance(port, index, healthy_status[port])
             )
 
         return DiscoverySnapshot(
@@ -678,7 +704,22 @@ async def resolve_instance(
     instance: Any = None,
     snapshot: Optional[DiscoverySnapshot] = None,
 ) -> ResolvedInstance:
-    """Resolve one selector according to the zero/one/multiple policy."""
+    """Resolve one selector according to the zero/one/multiple policy.
+
+    An explicit in-range selector is anchored to one Routes port, so that port
+    alone is probed. Everything else, and a failed probe (so the error can list
+    the available instances), falls back to a full discovery scan.
+    """
+    if snapshot is None and instance is not None:
+        try:
+            port = _slot_port(normalize_selector(instance))
+        except ValueError:
+            port = None
+        if port is not None:
+            probed = await _probe_slot(port)
+            if probed is not None:
+                return probed
+
     current = snapshot if snapshot is not None else await discover_snapshot()
     instances = list(current.instances)
     mapping = format_instance_mapping(instances)
@@ -753,17 +794,13 @@ def register_instance_tools(mcp: Any) -> None:
                 "status": "success",
                 "instances": [item.as_dict() for item in snapshot.instances],
                 "count": len(snapshot.instances),
-                "labels_dynamic": False,
-                "selectors_stable": True,
-                "message": (
-                    "Selectors are anchored to the Routes port and stay stable "
-                    "when other instances start or close."
-                ),
-                "discovery": snapshot.as_dict(),
             }
+            # Dead ports are the normal case, so only real anomalies are kept.
+            if snapshot.rejected_candidates:
+                result["rejected_candidates"] = list(snapshot.rejected_candidates)
         except Exception as exc:
             result = {
                 "status": "error",
                 "error": "Revit instance discovery failed: {}".format(str(exc)),
             }
-        return json.dumps(result, indent=2)
+        return json.dumps(result, separators=(",", ":"))
