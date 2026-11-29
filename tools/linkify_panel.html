@@ -1,0 +1,227 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:transparent}
+body{font:13px 'Segoe UI',system-ui,sans-serif;color:#333;box-sizing:border-box;
+padding:4px 8px 5px;max-height:380px;overflow:auto;
+border:1px solid #ECE7D0;border-radius:8px;background:#FEFDF8}
+body.dark{color:#ddd;border-color:#423F31;background:#292824}
+.head{font-size:11px;line-height:14px;opacity:.65;margin-bottom:2px;display:flex;justify-content:space-between;gap:12px}
+.group:last-child{margin-bottom:0}
+#every button{margin:0 0 0 8px;padding:0 8px;font-size:11px;line-height:13px}
+tr.row,button{user-select:none}
+body.add tr.row,body.add button:enabled{cursor:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='26' height='26'><path d='M2 1v16l4-4 3 7 3-1-3-7h6z' fill='white' stroke='black'/><path d='M20 16.5v9M15.5 21h9' stroke='white' stroke-width='4.5' stroke-linecap='round'/><path d='M20 16.5v9M15.5 21h9' stroke='black' stroke-width='1.8'/></svg>") 2 1,copy}
+body.remove tr.row,body.remove button:enabled{cursor:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='26' height='26'><path d='M2 1v16l4-4 3 7 3-1-3-7h6z' fill='white' stroke='black'/><path d='M15.5 21h9' stroke='white' stroke-width='4.5' stroke-linecap='round'/><path d='M15.5 21h9' stroke='black' stroke-width='1.8'/></svg>") 2 1,default}
+.group{margin:0 0 5px}
+.label{font-weight:600;margin-right:6px}
+.count{opacity:.65;margin-right:6px}
+button{font:inherit;margin:2px;padding:1px 8px;border:1px solid rgba(128,128,128,.6);
+border-radius:10px;background:transparent;color:inherit;cursor:pointer}
+button:hover:enabled{background:rgba(128,128,128,.2)}
+button:disabled{cursor:default;opacity:.45}
+button.gone{text-decoration:line-through}
+button.all{border-style:dashed;font-size:12px}
+button.fold{border:0;padding:0 4px;margin:0 2px 0 0;font-size:11px}
+table{border-collapse:collapse;margin-top:3px;width:100%}
+th,td{text-align:left;unicode-bidi:plaintext;padding:2px 10px 2px 4px;
+border-bottom:1px solid rgba(128,128,128,.25);vertical-align:top}
+th{font-size:12px;font-weight:600;opacity:.7;cursor:pointer;user-select:none;white-space:nowrap}
+th:hover{opacity:1}
+tr.row{cursor:pointer}
+tr.row:hover{background:rgba(128,128,128,.18)}
+tr.row td:first-child{text-decoration:underline;white-space:nowrap}
+tr.gone{opacity:.45}
+tr.gone td:first-child{text-decoration:line-through}
+#out{font-size:12px;margin-top:2px}
+#out:empty{display:none}
+#out.bad{color:#c0392b}
+body.dark #out.bad{color:#ff8a7a}
+</style></head><body>
+<div class="head"><span><span id="head">Select in Revit</span><span id="every"></span></span><span>Ctrl+click adds &middot; Shift+click removes</span></div>
+<div id="groups"></div>
+<div id="out"></div>
+<script>
+var FOLD_OVER = 12;
+var next = 1, waiting = {}, groups = [], model = null, instance = null, missing = {};
+var columns = [], rows = {}, failed = null, open = {}, sort = {};
+function send(method, params, cb) {
+  var m = {jsonrpc: '2.0', method: method, params: params || {}};
+  if (cb) { m.id = next++; waiting[m.id] = cb; }
+  window.parent.postMessage(m, '*');
+}
+function size() {
+  send('ui/notifications/size-changed',
+       {width: document.documentElement.scrollWidth,
+        height: Math.min(document.body.offsetHeight, 380)});
+}
+function say(text, bad) {
+  var out = document.getElementById('out');
+  out.textContent = text;
+  out.className = bad ? 'bad' : '';
+  size();
+}
+function select(ids, event) {
+  if (!model || !ids.length) return;
+  // As in Revit: plain click replaces the selection, Ctrl adds, Shift removes.
+  var mode = event && event.shiftKey ? 'remove'
+    : event && (event.ctrlKey || event.metaKey) ? 'add' : 'replace';
+  say('Selecting...');
+  send('tools/call', {name: 'linkify_select', arguments: {
+    ids: ids, model_key: model.key, model_title: model.title, instance: instance, mode: mode
+  }}, function (msg) {
+    if (msg.error) { say(msg.error.message || 'The connector did not answer.', true); return; }
+    var r = msg.result || {}, text = r.content && r.content[0] ? r.content[0].text : '';
+    var ok = !r.isError && r.structuredContent && r.structuredContent.ok;
+    say(text || 'The connector did not answer.', !ok);
+  });
+}
+function el(tag, text, cls) {
+  var node = document.createElement(tag);
+  if (text !== undefined && text !== null) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function button(text, ids, cls) {
+  var b = el('button', text, cls);
+  b.disabled = !model || !ids.length;
+  b.onclick = function (event) { select(ids, event); };
+  return b;
+}
+function chips(ids) {
+  var box = el('span');
+  ids.forEach(function (id) {
+    box.appendChild(missing[id] ? button(String(id), [], 'gone') : button(String(id), [id]));
+  });
+  return box;
+}
+function table(g, ids, notes, index) {
+  var t = el('table'), head = el('tr'), by = sort[index];
+  function value(i, key) {
+    if (key === 'id') return ids[i];
+    if (key === 'note') return notes[i] || '';
+    return (rows[String(ids[i])] || [])[key] || '';
+  }
+  // Click a heading to sort by it: ascending, then descending, then the original order.
+  function heading(text, key) {
+    var th = el('th', text + (by && by.key === key ? (by.up ? ' ▴' : ' ▾') : ''));
+    th.title = 'Sort by ' + text;
+    th.onclick = function () {
+      sort[index] = !by || by.key !== key ? {key: key, up: true}
+        : by.up ? {key: key, up: false} : null;
+      draw();
+    };
+    head.appendChild(th);
+  }
+  heading('Id', 'id');
+  columns.forEach(function (name, c) { heading(name, c); });
+  if (notes) heading('Note', 'note');
+  t.appendChild(head);
+  var order = ids.map(function (id, i) { return i; });
+  if (by) order.sort(function (a, b) {
+    var x = value(a, by.key), y = value(b, by.key);
+    var d = typeof x === 'number' && typeof y === 'number' ? x - y
+      : String(x).localeCompare(String(y), undefined, {numeric: true, sensitivity: 'base'});
+    return (by.up ? d : -d) || a - b;
+  });
+  order.forEach(function (i) {
+    var id = ids[i];
+    var gone = !!missing[id], tr = el('tr', null, gone ? 'gone' : 'row');
+    tr.appendChild(el('td', String(id)));
+    var values = rows[String(id)] || [];
+    columns.forEach(function (name, c) {
+      tr.appendChild(el('td', gone && c === 0 ? 'not in this model' : (values[c] || '')));
+    });
+    if (notes) tr.appendChild(el('td', notes[i] || ''));
+    if (!gone && model) tr.onclick = function (event) { select([id], event); };
+    t.appendChild(tr);
+  });
+  return t;
+}
+function draw() {
+  var box = document.getElementById('groups');
+  box.textContent = '';
+  document.getElementById('head').textContent =
+    model ? 'Select in Revit · ' + model.title : 'Select in Revit';
+  // One button for everything in the panel, when it holds more than one group.
+  var every = document.getElementById('every'), seen = {}, total = [];
+  every.textContent = '';
+  groups.forEach(function (g) {
+    (g.ids || []).forEach(function (id) {
+      if (!missing[id] && !seen[id]) { seen[id] = true; total.push(id); }
+    });
+  });
+  if (groups.length > 1 && total.length > 1) {
+    every.appendChild(button('Select all ' + total.length, total, 'all'));
+  }
+  groups.forEach(function (g, index) {
+    var ids = g.ids || [], live = ids.filter(function (id) { return !missing[id]; });
+    var notes = g.notes && g.notes.length === ids.length ? g.notes : null;
+    var asTable = columns.length > 0 || !!notes;
+    var folds = ids.length > FOLD_OVER, shown = !folds || !!open[index];
+    var row = el('div', null, 'group');
+    if (folds) {
+      var fold = el('button', shown ? '▾' : '▸', 'fold');
+      fold.title = shown ? 'Hide the list' : 'Show the list';
+      fold.onclick = function () { open[index] = !open[index]; draw(); };
+      row.appendChild(fold);
+    }
+    // The panel shows the count itself, so drop one written into the label.
+    var name = (g.label || '').replace(/\s*\(\s*\d+\s*\)\s*$/, '');
+    if (name) { var label = el('span', name, 'label'); label.dir = 'auto'; row.appendChild(label); }
+    if (ids.length > 1) {
+      row.appendChild(el('span', '(' + ids.length + ')', 'count'));
+      row.appendChild(button('Select all ' + live.length, live, 'all'));
+    }
+    if (shown) row.appendChild(asTable ? table(g, ids, notes, index) : chips(ids));
+    box.appendChild(row);
+  });
+  if (failed) say(failed, true); else size();
+}
+// The pointer shows what a click will do: plus while Ctrl is held, minus while Shift is.
+function keys(e) {
+  document.body.classList.toggle('remove', !!e.shiftKey);
+  document.body.classList.toggle('add', !e.shiftKey && !!(e.ctrlKey || e.metaKey));
+}
+['mousemove', 'keydown', 'keyup'].forEach(function (name) { document.addEventListener(name, keys); });
+window.addEventListener('message', function (e) {
+  var m = e.data;
+  if (!m || m.jsonrpc !== '2.0') return;
+  if (m.id !== undefined && !m.method) {
+    var cb = waiting[m.id];
+    if (cb) { delete waiting[m.id]; cb(m); }
+    return;
+  }
+  if (m.method === 'ui/notifications/tool-input' && m.params && m.params.arguments) {
+    groups = m.params.arguments.groups || [];
+    columns = (m.params.arguments.columns || []).filter(function (c) { return c && c.trim(); });
+    draw();
+  } else if (m.method === 'ui/notifications/tool-result' && m.params) {
+    var s = m.params.structuredContent;
+    if (!m.params.isError && s && s.model) {
+      model = s.model; instance = s.instance || null; missing = {};
+      (s.missing || []).forEach(function (id) { missing[id] = true; });
+      if (s.columns) columns = s.columns;
+      rows = s.rows || {};
+      failed = null;
+    } else {
+      failed = m.params.content && m.params.content[0] ? m.params.content[0].text
+        : 'Revit did not answer, so these elements cannot be selected.';
+    }
+    draw();
+  } else if (m.method === 'ui/notifications/host-context-changed' && m.params && m.params.theme) {
+    document.body.classList.toggle('dark', m.params.theme === 'dark');
+  } else if (m.id !== undefined && m.method) {
+    window.parent.postMessage({jsonrpc: '2.0', id: m.id, result: {}}, '*');
+  }
+});
+send('ui/initialize', {
+  protocolVersion: '2026-01-26',
+  appInfo: {name: 'revit-linkify-panel', version: '1.1.0'},
+  clientInfo: {name: 'revit-linkify-panel', version: '1.1.0'},
+  appCapabilities: {}
+}, function (msg) {
+  var ctx = msg.result && msg.result.hostContext;
+  if (ctx && ctx.theme === 'dark') document.body.classList.add('dark');
+  send('ui/notifications/initialized', {});
+  size();
+});
+</script></body></html>

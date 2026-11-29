@@ -7,6 +7,8 @@ READ_ONLY = {
     "list_revit_views", "get_current_view_info", "get_current_view_elements",
     "list_families", "list_family_categories", "list_category_parameters",
     "list_revit_installations",
+    # Selection is UI state: neither tool edits the model.
+    "linkify_panel", "linkify_select",
 }
 
 

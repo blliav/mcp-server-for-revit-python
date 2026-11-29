@@ -13,6 +13,7 @@ from tools.instance_router import (
     InstanceRoutingError,
     REVIT_MCP_PREFIX,
     resolve_instance,
+    revit_turn,
 )
 
 # Create a generic MCP server for interacting with Revit
@@ -101,7 +102,10 @@ async def revit_image(
         resolved_instance = await resolve_instance(instance)
         await _log_routing(ctx, resolved_instance)
         async with httpx.AsyncClient(timeout=60.0, trust_env=False) as client:
-            response = await client.get(_request_url(resolved_instance.base_url, endpoint))
+            async with revit_turn(resolved_instance.port):
+                response = await client.get(
+                    _request_url(resolved_instance.base_url, endpoint)
+                )
 
             if response.status_code == 200:
                 data = response.json()
@@ -139,14 +143,15 @@ async def _revit_call(
         async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             url = _request_url(resolved_instance.base_url, endpoint)
 
-            if method == "GET":
-                response = await client.get(url, params=params)
-            else:  # POST
-                response = await client.post(
-                    url,
-                    json=data,
-                    headers={"Content-Type": "application/json"},
-                )
+            async with revit_turn(resolved_instance.port):
+                if method == "GET":
+                    response = await client.get(url, params=params)
+                else:  # POST
+                    response = await client.post(
+                        url,
+                        json=data,
+                        headers={"Content-Type": "application/json"},
+                    )
 
             if response.status_code == 200:
                 return response.json()
@@ -186,7 +191,8 @@ async def _launch_revit_get(
     )
     try:
         async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-            response = await client.get(url, params=kwargs.get("params"))
+            async with revit_turn(DISCOVERY_PORT_START):
+                response = await client.get(url, params=kwargs.get("params"))
             if response.status_code == 200:
                 return response.json()
             return "Error: {} - {}".format(response.status_code, response.text)

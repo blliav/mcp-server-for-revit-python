@@ -21,7 +21,7 @@
     },
     {
       "name": "execute_revit_code",
-      "description": "Executes supplied IronPython code in Revit with the Windows user's permissions after review in Revit; code can access model data, files and network services."
+      "description": "Executes supplied IronPython code in Revit with the Windows user's permissions after review in Revit; code can access model data, files and network services. When the reply would list or tabulate placed elements found this way (walls, doors, rooms, tags...), show them with linkify_panel instead of writing them in the reply. An element or two named inside a sentence of the reply is written as a link instead: in the code, print inline_base(doc) (from revit_mcp.linkify import inline_base) and write [<id>](<printed address><id>). The panel does not replace these links: an element named in the reply text and not listed in the panel is still written as a link, so no element id in the reply is plain text. Several ids may share one link, comma-separated; the address belongs to the model it was printed for; no links inside code formatting."
     },
     {
       "name": "get_current_view_elements",
@@ -46,6 +46,14 @@
     {
       "name": "launch_revit",
       "description": "Starts an installed Revit version, optionally opens a model file, waits for the new instance and returns its selector (A, B, ...)."
+    },
+    {
+      "name": "linkify_panel",
+      "description": "Shows the elements a reply is about as one clickable panel, in labelled groups, that selects them in the active Revit model. Call it once, as the last tool call before a reply that would list element ids or tabulate elements. Give one group per list, and columns (e.g. Type, Mark, Level) to show a table whose values the connector reads from Revit. The panel replaces the id list or element table in the reply: there give the finding and the counts. Not for levels, grids, views, sheets or settings, which stay as text."
+    },
+    {
+      "name": "linkify_select",
+      "description": "Selects elements in the Revit model named by the panel that linkify_panel drew; used by that panel, not by the model."
     },
     {
       "name": "list_category_parameters",
@@ -92,7 +100,14 @@
       "description": "Synchronizes the active workshared model with central using requested relinquish options."
     }
   ],
-  "resources": [],
+  "resources": [
+    {
+      "name": "linkify_panel_page",
+      "uri": "ui://revit/linkify-panel.html",
+      "description": "The panel of clickable element ids.",
+      "mimeType": "text/html;profile=mcp-app"
+    }
+  ],
   "prompts": [],
   "external_endpoints": [],
   "autodesk_apis_used": [

@@ -22,7 +22,9 @@ async def test_stdio_inventory_and_unpaired_refusal(tmp_path):
             manifest = json.loads((ROOT / "mcp-tool-manifest.json").read_text(encoding="utf-8"))
             assert sorted((tool.name, tool.description) for tool in tools) == sorted(
                 (tool["name"], tool["description"]) for tool in manifest["tools"])
-            assert (await session.list_resources()).resources == []
+            # The only resource is the element link panel that linkify_panel draws.
+            assert [str(item.uri) for item in (await session.list_resources()).resources] == [
+                "ui://revit/linkify-panel.html"]
             assert (await session.list_prompts()).prompts == []
             result = await session.call_tool("list_revit_installations", {})
             assert json.loads(result.content[0].text)["status"] == "success"

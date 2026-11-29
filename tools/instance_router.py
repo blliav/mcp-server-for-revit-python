@@ -2,15 +2,23 @@
 """Discovery and request-scoped routing for local Revit Routes instances."""
 
 import asyncio
+import contextlib
 import inspect
 import json
+import os
 import re
+import tempfile
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
 import httpx
 from mcp.server.fastmcp import Context
+
+try:
+    import msvcrt
+except ImportError:  # not Windows
+    msvcrt = None
 
 
 # pyRevit allocates Routes ports starting at this configured port and increments
@@ -38,6 +46,57 @@ _LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 _SELECTOR_PREFIX = re.compile(r"^revit\s*", re.IGNORECASE)
 _ALPHABETIC_SELECTOR = re.compile(r"^[A-Z]+$")
 _NUMERIC_SELECTOR = re.compile(r"^[0-9]+$")
+
+
+TURN_POLL = 0.005
+# Longer than any request timeout in the connector, so a healthy queue never
+# reaches it; past it the request goes ahead rather than hang forever.
+TURN_WAIT_LIMIT = 300.0
+
+
+def _try_lock(fd: int) -> bool:
+    """Take the lock on an open lock file without waiting."""
+    try:
+        if msvcrt is not None:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+@contextlib.asynccontextmanager
+async def revit_turn(port: int):
+    """Hold the one turn to talk to the Revit on this port.
+
+    pyRevit Routes keeps a single request/answer slot per Revit, so two
+    requests that overlap can each get the other's answer. Every request that
+    runs inside Revit therefore waits here for its turn. The turn is a lock
+    file per port, so it also holds between connector processes, and Windows
+    frees it when a process dies.
+    """
+    path = os.path.join(
+        tempfile.gettempdir(), "revit-mcp-port-{}.lock".format(port)
+    )
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT)
+    except OSError:
+        fd = None
+    try:
+        if fd is not None:
+            waited = 0.0
+            while not _try_lock(fd) and waited < TURN_WAIT_LIMIT:
+                await asyncio.sleep(TURN_POLL)
+                waited += TURN_POLL
+        yield
+    finally:
+        if fd is not None:
+            # Closing the file gives the turn back.
+            os.close(fd)
 
 
 class MalformedSiblingResponse(ValueError):
@@ -455,7 +514,8 @@ async def _fetch_status(
 ) -> Tuple[int, Optional[Dict[str, Any]], Optional[str]]:
     url = "{}{}".format(_base_url(port), STATUS_ENDPOINT[len(REVIT_MCP_PREFIX) :])
     try:
-        response = await client.get(url)
+        async with revit_turn(port):
+            response = await client.get(url)
     except Exception as exc:
         return port, None, "unavailable: {}".format(str(exc) or type(exc).__name__)
 
