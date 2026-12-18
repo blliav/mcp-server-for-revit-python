@@ -49,6 +49,10 @@ def register_routes():
 
         register_linkify_routes(api)
 
+        from revit_mcp.api_lookup import register_api_lookup_routes
+
+        register_api_lookup_routes(api)
+
         logger.info("All MCP routes registered successfully")
 
     except Exception as e:

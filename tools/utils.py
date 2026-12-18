@@ -29,6 +29,7 @@ RECOVERABLE_STATUSES = frozenset({
     "view_not_supported", "no_room_tag_family",
     # Lookup misses -- a supplied id or name did not resolve
     "view_not_found", "level_not_found", "phase_not_found",
+    "type_not_found", "member_not_found",
     # Revit is running but no document is open
     "active_no_document",
     # Generic non-error signals

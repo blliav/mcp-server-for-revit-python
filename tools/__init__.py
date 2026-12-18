@@ -23,6 +23,7 @@ def register_tools(
     from .launch_tools import register_launch_tools
     from .document_tools import register_document_tools
     from .linkify_tools import register_linkify_tools
+    from .api_lookup_tools import register_api_lookup_tools
 
     # Register tools from each module
     register_instance_tools(mcp_server)
@@ -37,3 +38,4 @@ def register_tools(
     register_launch_tools(mcp_server, revit_get_func, launch_revit_get_func)
     register_document_tools(mcp_server, revit_get_func, revit_post_func)
     register_linkify_tools(mcp_server, revit_post_func)
+    register_api_lookup_tools(mcp_server, revit_post_func)

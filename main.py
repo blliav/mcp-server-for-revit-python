@@ -15,6 +15,8 @@ from tools.instance_router import (
     resolve_instance,
     revit_turn,
 )
+from tools import failure_log
+from tools.connection_recovery import recover, remember
 
 # Create a generic MCP server for interacting with Revit
 # Use stateless_http=True and json_response=True for better compatibility
@@ -126,6 +128,30 @@ async def revit_image(
         return _target_error(message, resolved_instance) if resolved_instance else message
 
 
+async def _resolve_with_recovery(instance, ctx: Context = None):
+    """Resolve the target; on a routing failure, try once to recover.
+
+    Nothing is sent to Revit before a target resolves, so a retry here can
+    never run a request twice. See tools/connection_recovery.py.
+    """
+    try:
+        resolved = await resolve_instance(instance)
+    except InstanceRoutingError as exc:
+        resolved, note = await recover(instance, exc)
+        if resolved is None:
+            raise InstanceRoutingError(note[len("Error: "):] if note.startswith("Error: ") else note,
+                                       getattr(exc, "snapshot", None))
+        failure_log.current_routing_note.set(note)
+        if ctx is not None and getattr(ctx, "info", None):
+            try:
+                await ctx.info(note)
+            except Exception:
+                pass
+    remember(resolved)
+    failure_log.current_target.set(resolved)
+    return resolved
+
+
 async def _revit_call(
     method: str,
     endpoint: str,
@@ -138,7 +164,7 @@ async def _revit_call(
     """Resolve one target and handle a single complete HTTP request."""
     resolved_instance = None
     try:
-        resolved_instance = await resolve_instance(instance)
+        resolved_instance = await _resolve_with_recovery(instance, ctx)
         await _log_routing(ctx, resolved_instance)
         async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             url = _request_url(resolved_instance.base_url, endpoint)
