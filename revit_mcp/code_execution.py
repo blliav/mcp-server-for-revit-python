@@ -104,7 +104,7 @@ def register_code_execution_routes(api):
                 if error_type == "AttributeError":
                     if "Name" in error_msg:
                         hints.append(
-                            "Read names with name(e) or DB.Element.Name.GetValue(e)."
+                            "Read names with name(e) or DB.Element.Name.__get__(e)."
                         )
                     else:
                         hints.append(

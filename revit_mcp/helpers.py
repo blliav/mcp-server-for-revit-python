@@ -72,10 +72,10 @@ def name(element, default=u""):
         value = None
         if DB is not None:
             try:
-                value = DB.Element.Name.GetValue(element)
+                value = DB.Element.Name.__get__(element)  # works in Revit 2026
             except Exception:
                 try:
-                    value = DB.Element.Name.__get__(element)
+                    value = DB.Element.Name.GetValue(element)
                 except Exception:
                     value = None
     if value is None:

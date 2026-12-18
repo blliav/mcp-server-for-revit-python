@@ -20,21 +20,23 @@ HINTS: Tuple[Tuple[re.Pattern, str], ...] = (
      "Build ids with eid(i) or DB.ElementId(System.Int64(i)); a bare int "
      "matches more than one ElementId constructor."),
     (re.compile(r"(?:Int64|Int32|long|ElementId|XYZ).{0,40}not JSON serializable"
-                r"|not JSON serializable.{0,40}(?:Int64|Int32|long)", re.IGNORECASE),
+                r"|not JSON serializable.{0,40}(?:Int64|Int32|long)"
+                r"|\b\d+L is not JSON serializable", re.IGNORECASE),
      "Convert .NET values before json.dumps: int() for ids and numbers, or use "
      "the dumps(obj) helper."),
     (re.compile(r"'NoneType' object has no attribute|NoneType.*has no attribute"),
      "A lookup returned None. Check it before use; first(collector) returns "
      "None safely."),
     (re.compile(r"AttributeError: Name\b|has no attribute 'Name'|attribute 'Name'"),
-     "Read names with name(e) or DB.Element.Name.GetValue(e)."),
+     "Read names with name(e) or DB.Element.Name.__get__(e)."),
     (re.compile(r"(?:global )?name 'System' is not defined"),
      "System is preloaded now, but in a nested scope add 'import System' at the top."),
     (re.compile(r"[Mm]odification of the document is forbidden|outside of (?:a )?transaction"
                 r"|[Mm]odifying is forbidden"),
      "Model changes must run inside t = DB.Transaction(doc, 'name'); t.Start() ... "
      "t.Commit()."),
-    (re.compile(r"[Cc]ollection was modified|enumeration operation may not execute"),
+    (re.compile(r"[Cc]ollection was modified|enumeration operation may not execute"
+                r"|iterator cannot proceed due to changes made to the Element table"),
      "Wrap the collector in list() before deleting or creating elements in the loop."),
     (re.compile(r"codec can't (?:en|de)code|UnicodeEncodeError|UnicodeDecodeError"),
      "Build Hebrew and other non-ASCII strings from code points (u''.join(unichr(c) "

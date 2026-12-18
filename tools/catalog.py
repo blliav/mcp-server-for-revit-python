@@ -18,7 +18,7 @@ TOOL_DESCRIPTIONS = {
     "execute_revit_code": "Executes supplied IronPython code in Revit with the Windows user's permissions after review in Revit; code can access model data, files and network services. "
     "Rules that prevent most failed scripts: read element ids with .Value or id_of(x), never .IntegerValue (removed in Revit 2026); build ids with eid(i) or DB.ElementId(System.Int64(i)). "
     "Convert ids and .NET numbers with int() before json.dumps, or use dumps(obj). "
-    "Read names with name(e) or DB.Element.Name.GetValue(e). Check lookups for None; first(collector) returns None when empty. "
+    "Read names with name(e) or DB.Element.Name.__get__(e). Check lookups for None; first(collector) returns None when empty. "
     "Catch exceptions inside the block and print them. Build Hebrew strings from code points, never \\u escapes. "
     "list() a collector before deleting or creating elements in a loop. Revit lengths are feet: report metric with m(), m2(), m3(). "
     "System and these helpers are preloaded. Check an unfamiliar member with lookup_revit_api before using it. "

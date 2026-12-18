@@ -12,6 +12,8 @@ from tools.error_hints import hints_for, precheck
     ("AttributeError", "Name", "name(e)"),
     ("Exception", "Modification of the document is forbidden.", "DB.Transaction"),
     ("InvalidOperationException", "Collection was modified; enumeration operation may not execute.", "list()"),
+    ("TypeError", "619340L is not JSON serializable", "dumps(obj)"),
+    ("InvalidOperationException", "The iterator cannot proceed due to changes made to the Element table in Revit's database (typically, This can be the result of an Element deletion).", "list()"),
     ("AttributeError", "'Wall' object has no attribute 'Flipp'", "lookup_revit_api"),
 ])
 def test_known_errors_get_a_hint(error_type, error, expected):

@@ -114,7 +114,8 @@ def anonymise(text: Any, document_title: Optional[str] = None) -> str:
 
 # --------------------------------------------------------- classification
 
-_TRANSACTION = re.compile(r"\b(?:Sub)?Transaction(?:Group)?\s*\(")
+# Direct Transaction objects, or a guard helper such as G.tx(...).
+_TRANSACTION = re.compile(r"\b(?:Sub)?Transaction(?:Group)?\s*\(|\b\w+\.tx\s*\(")
 _CONNECTION_MARKERS = (
     "No healthy Revit instances", "is unavailable in the current discovery",
     "Multiple Revit instances are active", "All connection attempts failed",

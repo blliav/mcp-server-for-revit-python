@@ -105,3 +105,9 @@ def test_prune_by_age_and_size(log_folder, monkeypatch):
     monkeypatch.setattr(fl, "MAX_TOTAL_BYTES", 250)
     fl.prune(now)
     assert sorted(os.listdir(log_folder)) == ["runs-2026-12-17.jsonl", "runs-2026-12-18.jsonl"]
+
+
+def test_guard_helper_counts_as_transaction():
+    assert fl.opens_transaction("with G.tx('Move walls'):\n    w.Location.Move(v)")
+    assert fl.opens_transaction("t = DB.Transaction(doc, 'x')")
+    assert not fl.opens_transaction("print(len(walls))")
