@@ -7,6 +7,7 @@ from pyrevit import routes, revit, DB
 import json
 import logging
 from .security import authorize_request
+from . import helpers
 import sys
 import traceback
 try:
@@ -57,7 +58,8 @@ def register_code_execution_routes(api):
             captured_output = StringIO()
             sys.stdout = captured_output
 
-            namespace = {
+            namespace = helpers.namespace()
+            namespace.update({
                 "doc": doc,
                 "uidoc": uidoc,
                 "DB": DB,
@@ -66,7 +68,7 @@ def register_code_execution_routes(api):
                 "print": lambda *args: captured_output.write(
                     " ".join(str(arg) for arg in args) + "\n"
                 ),
-            }
+            })
 
             try:
                 exec(code_to_execute, namespace)
@@ -102,9 +104,7 @@ def register_code_execution_routes(api):
                 if error_type == "AttributeError":
                     if "Name" in error_msg:
                         hints.append(
-                            "The 'Name' property may not be directly accessible in IronPython. "
-                            "Try getattr(element, 'Name', 'N/A') or "
-                            "element.get_Parameter(DB.BuiltInParameter.ALL_MODEL_TYPE_NAME).AsString()"
+                            "Read names with name(e) or DB.Element.Name.GetValue(e)."
                         )
                     else:
                         hints.append(

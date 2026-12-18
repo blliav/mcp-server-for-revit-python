@@ -1,10 +1,25 @@
 # -*- coding: utf-8 -*-
 """Code execution tools for the MCP server."""
 
+import time
 from typing import Optional
 
 from mcp.server.fastmcp import Context
 from .utils import format_response, routing_kwargs
+from . import failure_log
+from .error_hints import hints_for, precheck
+
+
+def _with_hints(response, text: str) -> str:
+    """Append one-line hints for a failed script to the formatted result."""
+    info = failure_log.classify(response)
+    if info["status"] != "error":
+        return text
+    hints = hints_for(info.get("error_type"), info.get("error"),
+                      info.get("traceback"), existing=[text])
+    if not hints:
+        return text
+    return text + "\n\n" + "\n".join("Hint: " + hint for hint in hints)
 
 
 def register_code_execution_tools(mcp, revit_get, revit_post, revit_image=None):
@@ -26,8 +41,10 @@ def register_code_execution_tools(mcp, revit_get, revit_post, revit_image=None):
         - doc: The active Revit document
         - uidoc: The active UIDocument (use for UI operations like switching the active view)
         - DB: Revit API Database namespace
+        - System: the .NET System namespace
         - revit: pyRevit module
         - print: Function to output text (returned in response)
+        - helpers: eid, id_of, name, dumps, first, m, m2, m3
 
         No transaction is opened automatically. Wrap model-modifying code yourself:
             t = DB.Transaction(doc, "My change")
@@ -35,19 +52,19 @@ def register_code_execution_tools(mcp, revit_get, revit_post, revit_image=None):
             # ... modify model ...
             t.Commit()
 
-        For UI operations that cannot run inside a transaction (e.g. switching the active view):
-            all_views = DB.FilteredElementCollector(doc).OfClass(DB.View).ToElements()
-            target = next((v for v in all_views if v.Name == "Level 1"), None)
-            if target:
-                uidoc.ActiveView = target
-
-        Tips:
-        - Use getattr(element, 'Name', 'N/A') to safely access the Name property
-        - Check elements exist before use: if element:
-        - Use hasattr() for optional properties
-        - Pass instance="A" (from list_revit_instances) when multiple Revit
-          instances are active.
+        Pass instance="A" (from list_revit_instances) when multiple Revit
+        instances are active.
         """
+        started = time.monotonic()
+        failure_log.current_target.set(None)
+        failure_log.current_routing_note.set(None)
+
+        refusal = precheck(code)
+        if refusal:
+            failure_log.record_call("execute_revit_code", code, started, refusal,
+                                    status_override="blocked", error_override=refusal)
+            return refusal
+
         try:
             payload = {"code": code, "description": description}
 
@@ -61,10 +78,17 @@ def register_code_execution_tools(mcp, revit_get, revit_post, revit_image=None):
                 timeout=60.0,
                 **routing_kwargs(instance)
             )
-            return format_response(response)
+            failure_log.record_call("execute_revit_code", code, started, response)
+            text = _with_hints(response, format_response(response))
+            note = failure_log.current_routing_note.get()
+            if note:
+                text = "Note: {}\n\n{}".format(note, text)
+            return text
 
         except (ConnectionError, ValueError, RuntimeError) as e:
             error_msg = "Error during code execution: {}".format(str(e))
+            failure_log.record_call("execute_revit_code", code, started, error_msg,
+                                    status_override="connection", error_override=error_msg)
             if ctx:
                 await ctx.error(error_msg)
             return error_msg

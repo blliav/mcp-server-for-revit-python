@@ -249,3 +249,37 @@ class TestCodeExecutionTools:
             code="print(1)", ctx=None
         )
         assert "Error during code execution" in result
+
+
+# ---- Code execution: pre-run check, hints, lookup tool ----
+
+class TestCodeExecutionExtras:
+    @pytest.fixture(autouse=True)
+    def setup(self, mock_mcp, mock_revit_get, mock_revit_post, tmp_path, monkeypatch):
+        monkeypatch.setenv("REVIT_MCP_LOG_DIR", str(tmp_path))
+        register_code_execution_tools(mock_mcp, mock_revit_get, mock_revit_post)
+        from tools.api_lookup_tools import register_api_lookup_tools
+        register_api_lookup_tools(mock_mcp, mock_revit_post)
+        self.tools = mock_mcp.tools
+        self.mock_post = mock_revit_post
+        self.log_dir = tmp_path
+
+    async def test_integer_value_is_refused_before_revit(self):
+        result = await self.tools["execute_revit_code"](code="print(e.Id.IntegerValue)", ctx=None)
+        assert "Not sent to Revit" in result
+        self.mock_post.assert_not_called()
+
+    async def test_script_error_gets_hint_and_is_logged(self):
+        import json, os
+        self.mock_post.return_value = "Error: 500 - " + json.dumps({
+            "status": "error", "error_type": "TypeError",
+            "error": "TypeError: <System.Int64 object> is not JSON serializable"})
+        result = await self.tools["execute_revit_code"](code="print(json.dumps(x))", ctx=None)
+        assert "Hint:" in result and "dumps(obj)" in result
+        assert os.listdir(self.log_dir)
+
+    async def test_lookup_payload(self):
+        self.mock_post.return_value = {"status": "success", "type": "Autodesk.Revit.DB.Wall"}
+        await self.tools["lookup_revit_api"](name="Wall.Flip", ctx=None)
+        self.mock_post.assert_called_once_with(
+            "/lookup_api/", {"name": "Wall.Flip", "limit": 60}, None, timeout=30.0)
