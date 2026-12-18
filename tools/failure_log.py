@@ -26,7 +26,7 @@ import re
 import threading
 import time
 import uuid
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 RETENTION_DAYS = 90
 MAX_TOTAL_BYTES = 200 * 1024 * 1024
@@ -249,7 +249,8 @@ def _target_fields() -> Dict[str, Any]:
 
 def record_call(tool: str, code: str, started: float, response: Any,
                 status_override: Optional[str] = None,
-                error_override: Optional[str] = None) -> Optional[Dict[str, Any]]:
+                error_override: Optional[str] = None,
+                autofixes: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
     """Write one line for a finished call. Returns the record, or None."""
     if not enabled():
         return None
@@ -274,6 +275,8 @@ def record_call(tool: str, code: str, started: float, response: Any,
                 "code_chars": len(code or ""),
             }
             record.update(_target_fields())
+            if autofixes:
+                record["autofixes"] = list(autofixes)
             note = current_routing_note.get()
             if note:
                 record["routing_note"] = anonymise(note, title)

@@ -264,10 +264,21 @@ class TestCodeExecutionExtras:
         self.mock_post = mock_revit_post
         self.log_dir = tmp_path
 
-    async def test_integer_value_is_refused_before_revit(self):
+    async def test_integer_value_is_refused_when_autofix_is_off(self, monkeypatch):
+        monkeypatch.setenv("REVIT_MCP_AUTOFIX", "0")
         result = await self.tools["execute_revit_code"](code="print(e.Id.IntegerValue)", ctx=None)
         assert "Not sent to Revit" in result
         self.mock_post.assert_not_called()
+
+    async def test_integer_value_is_fixed_noted_and_logged(self):
+        import json, os
+        self.mock_post.return_value = {"status": "success", "output": "1"}
+        result = await self.tools["execute_revit_code"](code="print(e.Id.IntegerValue)", ctx=None)
+        sent = self.mock_post.call_args[0][1]["code"]
+        assert sent == "print(e.Id.Value)"
+        assert result.startswith("Fixed for you: .IntegerValue")
+        line = json.loads(open(os.path.join(self.log_dir, os.listdir(self.log_dir)[0])).read().splitlines()[-1])
+        assert line["autofixes"] == ["integer_value"]
 
     async def test_script_error_gets_hint_and_is_logged(self):
         import json, os

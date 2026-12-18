@@ -20,7 +20,8 @@ TOOL_DESCRIPTIONS = {
     "Convert ids and .NET numbers with int() before json.dumps, or use dumps(obj). "
     "Read names with name(e) or DB.Element.Name.__get__(e). Check lookups for None; first(collector) returns None when empty. "
     "Catch exceptions inside the block and print them. Build Hebrew strings from code points, never \\u escapes. "
-    "list() a collector before deleting or creating elements in a loop. Revit lengths are feet: report metric with m(), m2(), m3(). "
+    "list() a collector before deleting or creating elements in a loop. Edit group members with the revit-group-edit skill, not directly. Revit lengths are feet: report metric with m(), m2(), m3(). "
+    "A few known mistakes are fixed before the script runs and reported as 'Fixed for you'; use the corrected form next time. "
     "System and these helpers are preloaded. Check an unfamiliar member with lookup_revit_api before using it. "
     "For model changes, read the revit-mcp-usage skill and use its guard; wrap changes in a DB.Transaction. "
     "When the reply would list or tabulate placed elements found this way (walls, doors, rooms, tags...), show them with linkify_panel instead of writing them in the reply. An element or two named inside a sentence of the reply is written as a link instead: in the code, print inline_base(doc) (from revit_mcp.linkify import inline_base) and write [<id>](<printed address><id>). The panel does not replace these links: an element named in the reply text and not listed in the panel is still written as a link, so no element id in the reply is plain text. Several ids may share one link, comma-separated; the address belongs to the model it was printed for; no links inside code formatting.",

@@ -41,6 +41,10 @@ HINTS: Tuple[Tuple[re.Pattern, str], ...] = (
     (re.compile(r"codec can't (?:en|de)code|UnicodeEncodeError|UnicodeDecodeError"),
      "Build Hebrew and other non-ASCII strings from code points (u''.join(unichr(c) "
      "for c in ...)) and print unicode, not str()."),
+    (re.compile(r"group member|member of (?:a |the )?group|belongs to (?:a |the )?group"
+                r"|edit(?:ing)? (?:a |the )?group", re.IGNORECASE),
+     "Elements inside a group can't be edited directly. Use the revit-group-edit "
+     "skill: save the group, edit the saved file, reload it with GroupType.LoadFrom."),
     # Generic wrong-member error last, so the specific rows above win.
     (re.compile(r"AttributeError|has no attribute|MissingMemberException"),
      "This member may not exist on this type in this Revit version. Check it "
@@ -76,7 +80,8 @@ def precheck(code: str) -> Optional[str]:
 
     Only IntegerValue is checked. Code that guards it (an AttributeError
     fallback or a hasattr/getattr test) is let through, so scripts that also
-    support Revit 2023 still run. Nothing is rewritten.
+    support Revit 2023 still run. With auto-fixes on (tools/auto_fixes.py)
+    a bare .IntegerValue is rewritten first, so this only fires when they are off.
     """
     if not precheck_enabled() or not code:
         return None

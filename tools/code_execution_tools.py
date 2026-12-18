@@ -8,6 +8,7 @@ from mcp.server.fastmcp import Context
 from .utils import format_response, routing_kwargs
 from . import failure_log
 from .error_hints import hints_for, precheck
+from . import auto_fixes
 
 
 def _with_hints(response, text: str) -> str:
@@ -59,10 +60,14 @@ def register_code_execution_tools(mcp, revit_get, revit_post, revit_image=None):
         failure_log.current_target.set(None)
         failure_log.current_routing_note.set(None)
 
+        code, fixes = auto_fixes.apply(code)
+        fixed_note = "\n".join(auto_fixes.notes_for(fixes))
+
         refusal = precheck(code)
         if refusal:
             failure_log.record_call("execute_revit_code", code, started, refusal,
-                                    status_override="blocked", error_override=refusal)
+                                    status_override="blocked", error_override=refusal,
+                                    autofixes=fixes)
             return refusal
 
         try:
@@ -78,8 +83,11 @@ def register_code_execution_tools(mcp, revit_get, revit_post, revit_image=None):
                 timeout=60.0,
                 **routing_kwargs(instance)
             )
-            failure_log.record_call("execute_revit_code", code, started, response)
+            failure_log.record_call("execute_revit_code", code, started, response,
+                                    autofixes=fixes)
             text = _with_hints(response, format_response(response))
+            if fixed_note:
+                text = "{}\n\n{}".format(fixed_note, text)
             note = failure_log.current_routing_note.get()
             if note:
                 text = "Note: {}\n\n{}".format(note, text)
@@ -88,7 +96,8 @@ def register_code_execution_tools(mcp, revit_get, revit_post, revit_image=None):
         except (ConnectionError, ValueError, RuntimeError) as e:
             error_msg = "Error during code execution: {}".format(str(e))
             failure_log.record_call("execute_revit_code", code, started, error_msg,
-                                    status_override="connection", error_override=error_msg)
+                                    status_override="connection", error_override=error_msg,
+                                    autofixes=fixes)
             if ctx:
                 await ctx.error(error_msg)
             return error_msg
